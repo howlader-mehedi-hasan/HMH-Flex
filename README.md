@@ -62,6 +62,7 @@ npm install
 Copy `.env.example` to `.env.local` and fill in your credentials:
 
 ```env
+APP_USER=admin
 APP_PASSWORD=your-initial-admin-password
 SESSION_SECRET=your-long-random-secret
 

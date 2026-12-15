@@ -97,30 +97,39 @@ export async function authenticate(username: string, password: string): Promise<
   const id = normalizeUsername(username);
   if (!id || !password) return null;
 
+  const envAdmin = normalizeUsername(process.env.APP_USER || process.env.ADMIN_USERNAME || "admin");
+  const envPass = process.env.APP_PASSWORD ?? "";
+  const a = Buffer.from(password);
+  const b = Buffer.from(envPass);
+  const matchesEnvAdmin =
+    Boolean(envAdmin) &&
+    id === envAdmin &&
+    b.length > 0 &&
+    a.length === b.length &&
+    timingSafeEqual(a, b);
+
   const existing = await getUser(id);
   if (existing) {
     if (existing.disabled) return null;
+    if (matchesEnvAdmin && existing.role === "admin") {
+      const { passwordHash: _, ...pub } = existing;
+      return pub;
+    }
     const ok = await bcrypt.compare(password, existing.passwordHash);
     if (!ok) return null;
     const { passwordHash: _, ...pub } = existing;
     return pub;
   }
 
-  // Bootstrap initial admin if no users exist yet
-  const anyUser = await col().limit(1).get();
-  const adminName = normalizeUsername(process.env.ADMIN_USERNAME || "admin");
-  if (anyUser.empty && id === adminName) {
-    const a = Buffer.from(password);
-    const b = Buffer.from(process.env.APP_PASSWORD ?? "");
-    if (b.length > 0 && a.length === b.length && timingSafeEqual(a, b)) {
-      return createUser({
-        username: adminName,
-        name: "Admin",
-        password,
-        role: "admin",
-        allowedFolderIds: [],
-      });
-    }
+  // Auto-create super-admin from APP_USER + APP_PASSWORD
+  if (matchesEnvAdmin) {
+    return createUser({
+      username: envAdmin,
+      name: "Admin",
+      password,
+      role: "admin",
+      allowedFolderIds: [],
+    });
   }
   return null;
 }

@@ -24,6 +24,7 @@ export default function Player({
   episodes?: NextVideo[];
 }) {
   const router = useRouter();
+  const containerRef = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLVideoElement>(null);
   const applied = useRef(false);
   const sessionId = useRef("");
@@ -37,12 +38,25 @@ export default function Player({
   const [normOn, setNormOn] = useState(false);
   const [liveSubs, setLiveSubs] = useState<SubtitleTrack[]>(subtitles);
   const [activeSub, setActiveSub] = useState<string>(subtitles[0]?.label || "");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toast, setToast] = useState<string>("");
+  const [isFs, setIsFs] = useState(false);
+
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const compRef = useRef<DynamicsCompressorNode | null>(null);
   const gainRef = useRef<GainNode | null>(null);
 
+  const showToast = (msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(""), 1800);
+  };
+
   useEffect(() => {
-    if (!sessionId.current) sessionId.current = `${id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    if (!sessionId.current) {
+      sessionId.current = `${id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    }
     const v = ref.current!;
 
     const tickWatched = () => {
@@ -101,16 +115,17 @@ export default function Player({
     };
   }, [id, name, nextVideo]);
 
-
+  useEffect(() => {
+    const onFs = () => setIsFs(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
 
   useEffect(() => {
     const onAddSub = (ev: Event) => {
       const detail = (ev as CustomEvent<SubtitleTrack>).detail;
       if (!detail?.id) return;
-      setLiveSubs((prev) => {
-        if (prev.some((x) => x.id === detail.id)) return prev;
-        return [...prev, detail];
-      });
+      setLiveSubs((prev) => (prev.some((x) => x.id === detail.id) ? prev : [...prev, detail]));
       setTimeout(() => {
         const v = ref.current;
         if (!v) return;
@@ -119,28 +134,29 @@ export default function Player({
           tracks[i].mode = tracks[i].label === detail.label ? "showing" : "disabled";
         }
         setActiveSub(detail.label);
+        showToast(`Subtitle: ${detail.label}`);
       }, 150);
     };
     window.addEventListener("hmh:add-subtitle", onAddSub);
     return () => window.removeEventListener("hmh:add-subtitle", onAddSub);
   }, []);
 
-  // Sleep Timer countdown
+  const sleepActive = sleepSec > 0;
   useEffect(() => {
-    if (sleepSec <= 0) return;
+    if (!sleepActive) return;
     const t = setInterval(() => {
       setSleepSec((prev) => {
         if (prev <= 1) {
           ref.current?.pause();
+          showToast("Sleep Timer: Paused");
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(t);
-  }, [sleepSec > 0]);
+  }, [sleepActive]);
 
-  // Countdown for Auto-Play Next Episode
   useEffect(() => {
     if (countdown === null || !nextVideo) return;
     if (countdown <= 0) {
@@ -151,7 +167,24 @@ export default function Player({
     return () => clearTimeout(t);
   }, [countdown, nextVideo, router]);
 
-  // Keyboard shortcuts
+  const toggleFullscreen = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => setIsFs(false));
+      return;
+    }
+    if (isFs) {
+      setIsFs(false);
+      return;
+    }
+    if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => setIsFs(true));
+    } else {
+      setIsFs(true);
+    }
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "SELECT") return;
@@ -165,14 +198,16 @@ export default function Player({
       } else if (k === "arrowleft" || k === "j") {
         e.preventDefault();
         v.currentTime = Math.max(0, v.currentTime - 10);
+        showToast("-10s");
       } else if (k === "arrowright" || k === "l") {
         e.preventDefault();
         v.currentTime = Math.min(v.duration || v.currentTime + 10, v.currentTime + 10);
+        showToast("+10s");
       } else if (k === "m") {
         v.muted = !v.muted;
+        showToast(v.muted ? "Muted" : "Unmuted");
       } else if (k === "f") {
-        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-        else v.requestFullscreen?.().catch(() => {});
+        toggleFullscreen();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -183,13 +218,25 @@ export default function Player({
     const v = ref.current;
     if (!v) return;
     v.currentTime = Math.max(0, Math.min(v.duration || v.currentTime + delta, v.currentTime + delta));
+    showToast(delta > 0 ? `+${delta}s` : `${delta}s`);
   };
 
   const changeSpeed = (next: number) => {
     setSpeed(next);
     if (ref.current) ref.current.playbackRate = next;
+    showToast(`Speed: ${next}x`);
   };
 
+  const selectSub = (label: string) => {
+    setActiveSub(label);
+    const v = ref.current;
+    if (!v) return;
+    const tracks = v.textTracks;
+    for (let i = 0; i < tracks.length; i++) {
+      tracks[i].mode = label && tracks[i].label === label ? "showing" : "disabled";
+    }
+    showToast(label ? `CC: ${label}` : "CC: Off");
+  };
 
   const toggleNormalize = () => {
     const v = ref.current;
@@ -226,18 +273,8 @@ export default function Player({
         gain.gain.value = 1.0;
       }
       setNormOn(next);
+      showToast(next ? "Audio Normalized: On" : "Audio Normalized: Off");
     } catch {}
-  };
-
-
-  const selectSub = (label: string) => {
-    setActiveSub(label);
-    const v = ref.current;
-    if (!v) return;
-    const tracks = v.textTracks;
-    for (let i = 0; i < tracks.length; i++) {
-      tracks[i].mode = label && tracks[i].label === label ? "showing" : "disabled";
-    }
   };
 
   const togglePiP = async () => {
@@ -251,7 +288,7 @@ export default function Player({
 
   return (
     <div className="relative flex flex-col">
-      <div className="relative bg-black">
+      <div ref={containerRef} className={isFs ? "fixed inset-0 z-50 flex items-center justify-center bg-black" : "relative bg-black"}>
         <video
           ref={ref}
           src={streamUrl}
@@ -259,7 +296,11 @@ export default function Player({
           autoPlay
           playsInline
           crossOrigin="anonymous"
-          className="aspect-video max-h-[75vh] w-full bg-black md:h-[calc(100vh-8.5rem)] md:max-h-none"
+          className={
+            isFs
+              ? "h-full w-full bg-black object-contain"
+              : "aspect-video max-h-[75vh] w-full bg-black md:h-[calc(100vh-8.5rem)] md:max-h-none"
+          }
           onLoadedMetadata={(e) => {
             if (!applied.current && initialPos > 5) {
               applied.current = true;
@@ -278,6 +319,149 @@ export default function Player({
             />
           ))}
         </video>
+
+        {/* Short-lived Toast Notification (1.8s) */}
+        {toast && (
+          <div className="pointer-events-none absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-full bg-black/80 px-4 py-1.5 text-xs font-semibold text-white shadow-lg ring-1 ring-white/15 backdrop-blur-md">
+            {toast}
+          </div>
+        )}
+
+        {/* Top-Right On-Screen Settings Gear & Fullscreen Button (Visible in Mobile & PC Fullscreen too!) */}
+        <div className="absolute right-3 top-3 z-30 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label="Toggle Fullscreen"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/65 text-sm text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-white hover:text-black"
+            title="Fullscreen with Settings"
+          >
+            {isFs ? "✕" : "⛶"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((o) => !o)}
+            aria-label="Playback Settings"
+            className={`flex h-9 w-9 items-center justify-center rounded-full text-base ring-1 backdrop-blur-md transition ${
+              settingsOpen
+                ? "bg-red-600 text-white ring-red-400"
+                : "bg-black/65 text-white ring-white/20 hover:bg-white hover:text-black"
+            }`}
+            title="Playback Settings"
+          >
+            ⚙️
+          </button>
+        </div>
+
+        {/* Floating Playback Settings Panel */}
+        {settingsOpen && (
+          <div className="absolute right-3 top-14 z-30 w-72 space-y-3 rounded-2xl border border-white/15 bg-neutral-900/95 p-4 text-xs text-white shadow-2xl backdrop-blur-xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <span className="font-bold">Playback Settings</span>
+              <button type="button" onClick={() => setSettingsOpen(false)} className="text-neutral-400 hover:text-white">
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => skip(-10)}
+                className="rounded-lg bg-white/10 py-2 font-semibold hover:bg-white/20"
+              >
+                ↺ -10s
+              </button>
+              <button
+                type="button"
+                onClick={() => skip(10)}
+                className="rounded-lg bg-white/10 py-2 font-semibold hover:bg-white/20"
+              >
+                +10s ↻
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] text-neutral-400">Playback Speed</label>
+              <div className="flex gap-1">
+                {[0.75, 1, 1.25, 1.5, 2].map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => changeSpeed(s)}
+                    className={`flex-1 rounded-lg py-1.5 font-semibold ${
+                      speed === s ? "bg-red-600 text-white" : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+                    }`}
+                  >
+                    {s}x
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {liveSubs.length > 0 && (
+              <div>
+                <label className="mb-1 block text-[11px] text-neutral-400">Subtitles (CC)</label>
+                <select
+                  value={activeSub}
+                  onChange={(e) => selectSub(e.target.value)}
+                  className="w-full rounded-lg bg-neutral-800 px-2.5 py-2 text-white outline-none"
+                >
+                  <option value="">💬 CC: Off</option>
+                  {liveSubs.map((sub) => (
+                    <option key={sub.id} value={sub.label}>
+                      💬 {sub.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-[11px] text-neutral-400">Sleep Timer</label>
+              <select
+                value={sleepSec > 0 ? -1 : 0}
+                onChange={(e) => {
+                  const mins = Number(e.target.value);
+                  if (mins >= 0) {
+                    setSleepSec(mins * 60);
+                    showToast(mins > 0 ? `Sleep: ${mins}m` : "Sleep: Off");
+                  }
+                }}
+                className="w-full rounded-lg bg-neutral-800 px-2.5 py-2 text-white outline-none"
+              >
+                {sleepSec > 0 && (
+                  <option value={-1}>
+                    💤 {Math.floor(sleepSec / 60)}:{String(sleepSec % 60).padStart(2, "0")} remaining
+                  </option>
+                )}
+                <option value={0}>💤 Off</option>
+                <option value={15}>15 minutes</option>
+                <option value={30}>30 minutes</option>
+                <option value={45}>45 minutes</option>
+                <option value={60}>60 minutes</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={toggleNormalize}
+                className={`rounded-lg py-2 font-semibold ${
+                  normOn ? "bg-emerald-600 text-white" : "bg-neutral-800 text-neutral-200 hover:bg-neutral-700"
+                }`}
+              >
+                {normOn ? "🔊 Norm On" : "🔈 Normalize"}
+              </button>
+              <button
+                type="button"
+                onClick={togglePiP}
+                className="rounded-lg bg-neutral-800 py-2 font-semibold text-neutral-200 hover:bg-neutral-700"
+              >
+                PiP Mode
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Up Next Countdown Overlay */}
         {countdown !== null && nextVideo && (
@@ -305,70 +489,31 @@ export default function Player({
         )}
       </div>
 
-      {/* Smart Controls Bar */}
+      {/* Quick Bottom Bar (Desktop & Mobile) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-neutral-950 px-4 py-3 text-xs text-neutral-300 md:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => skip(-10)}
+            onClick={() => setSettingsOpen((o) => !o)}
             className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 font-semibold text-white hover:bg-white/15"
           >
-            ↺ -10s
+            ⚙️ Settings ({speed}x)
           </button>
-          <button
-            type="button"
-            onClick={() => skip(10)}
-            className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 font-semibold text-white hover:bg-white/15"
-          >
-            +10s ↻
-          </button>
-          <select
-            value={speed}
-            onChange={(e) => changeSpeed(Number(e.target.value))}
-            aria-label="Playback speed"
-            className="rounded-lg border border-white/15 bg-neutral-900 px-2.5 py-1.5 font-semibold text-white outline-none"
-          >
-            {[0.75, 1, 1.25, 1.5, 2].map((s) => (
-              <option key={s} value={s}>{s}x Speed</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={toggleNormalize}
-            title="Balance quiet dialogue and loud action scenes"
-            className={`rounded-lg border px-3 py-1.5 font-semibold transition ${
-              normOn ? "border-emerald-500 bg-emerald-600/25 text-emerald-300" : "border-white/15 bg-white/5 text-white hover:bg-white/15"
-            }`}
-          >
-            {normOn ? "🔊 Audio Normalized" : "🔈 Normalize Audio"}
-          </button>
-          <button
-            type="button"
-            onClick={togglePiP}
-            className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 font-semibold text-white hover:bg-white/15"
-          >
-            PiP
-          </button>
-          <select
-            value={sleepSec > 0 ? -1 : 0}
-            onChange={(e) => {
-              const mins = Number(e.target.value);
-              if (mins >= 0) setSleepSec(mins * 60);
-            }}
-            aria-label="Sleep timer"
-            className="rounded-lg border border-white/15 bg-neutral-900 px-2.5 py-1.5 font-semibold text-white outline-none"
-          >
-            {sleepSec > 0 && (
-              <option value={-1}>
-                💤 {Math.floor(sleepSec / 60)}:{String(sleepSec % 60).padStart(2, "0")}
-              </option>
-            )}
-            <option value={0}>💤 Sleep Off</option>
-            <option value={15}>15m Sleep</option>
-            <option value={30}>30m Sleep</option>
-            <option value={45}>45m Sleep</option>
-            <option value={60}>60m Sleep</option>
-          </select>
+          {liveSubs.length > 0 && (
+            <select
+              value={activeSub}
+              onChange={(e) => selectSub(e.target.value)}
+              aria-label="Subtitle track"
+              className="max-w-[160px] rounded-lg border border-emerald-500/40 bg-neutral-900 px-2.5 py-1.5 font-semibold text-emerald-300 outline-none"
+            >
+              <option value="">💬 CC: Off</option>
+              {liveSubs.map((sub) => (
+                <option key={sub.id} value={sub.label}>
+                  💬 {sub.label}
+                </option>
+              ))}
+            </select>
+          )}
           {episodes.length > 1 && (
             <button
               type="button"
@@ -380,27 +525,9 @@ export default function Player({
               ☰ Episodes ({episodes.length})
             </button>
           )}
-          {liveSubs.length > 0 && (
-            <select
-              value={activeSub}
-              onChange={(e) => selectSub(e.target.value)}
-              aria-label="Subtitle track"
-              className="max-w-[180px] rounded-lg border border-emerald-500/40 bg-neutral-900 px-2.5 py-1.5 font-semibold text-emerald-300 outline-none"
-            >
-              <option value="">💬 CC: Off</option>
-              {liveSubs.map((sub) => (
-                <option key={sub.id} value={sub.label}>
-                  💬 {sub.label}
-                </option>
-              ))}
-            </select>
-          )}
         </div>
 
         <div className="flex items-center gap-3">
-          <span className="hidden text-[11px] text-neutral-500 lg:inline">
-            Shortcuts: Space/K Play • J/L ±10s • F Fullscreen • M Mute
-          </span>
           {nextVideo && (
             <Link
               href={`/watch/${nextVideo.id}`}
@@ -411,6 +538,7 @@ export default function Player({
           )}
         </div>
       </div>
+
       {showEpisodes && episodes.length > 1 && (
         <div className="border-t border-white/10 bg-neutral-900/95 px-4 py-4 md:px-6">
           <p className="mb-3 text-xs font-bold uppercase tracking-wider text-neutral-400">

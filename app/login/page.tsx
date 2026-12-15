@@ -36,7 +36,7 @@ export default function Login() {
         <input
           name="username"
           type="text"
-          placeholder="Username (e.g. admin)"
+          placeholder="Username"
           autoComplete="username"
           autoFocus
           required
