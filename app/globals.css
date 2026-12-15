@@ -1,26 +1,49 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+:root { color-scheme: dark; }
+body { background: #141414; color: #fff; font-family: Arial, Helvetica, sans-serif; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color .25s ease, color .25s ease; }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+html.light { color-scheme: light; }
+html.light body { background: #f5f6f8; color: #111827; }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+/* Light mode surface & text adaptations */
+html.light .bg-\[\#141414\] { background-color: #f5f6f8 !important; }
+html.light .from-\[\#141414\] { --tw-gradient-from: #f5f6f8 !important; }
+html.light .bg-neutral-900,
+html.light .bg-neutral-900\/90,
+html.light .bg-neutral-900\/80 { background-color: #ffffff !important; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+html.light .bg-neutral-950,
+html.light .bg-neutral-950\/60,
+html.light .bg-neutral-950\/70 { background-color: #f9fafb !important; }
+html.light .bg-neutral-800 { background-color: #eef0f4 !important; color: #111827 !important; }
+html.light .bg-neutral-700 { background-color: #e2e5eb !important; }
+html.light .from-neutral-900 { --tw-gradient-from: #ffffff !important; }
+html.light .to-neutral-950 { --tw-gradient-to: #f3f4f6 !important; }
+html.light .text-white { color: #111827 !important; }
+html.light .text-neutral-200 { color: #1f2937 !important; }
+html.light .text-neutral-300 { color: #374151 !important; }
+html.light .text-neutral-400 { color: #4b5563 !important; }
+html.light .text-neutral-500 { color: #6b7280 !important; }
+html.light .ring-white\/10,
+html.light .ring-white\/5 { --tw-ring-color: rgba(17,24,39,0.1) !important; }
+html.light .border-white\/10,
+html.light .border-white\/15,
+html.light .border-white\/20,
+html.light .border-white\/30 { border-color: rgba(17,24,39,0.16) !important; }
+html.light .divide-white\/5 > :not(:last-child) { border-color: rgba(17,24,39,0.08) !important; }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
-}
+/* Keep white text on red buttons, hero banners, and media cards */
+html.light .bg-red-600,
+html.light .bg-red-600 .text-white,
+html.light .hero-overlay .text-white,
+html.light .media-card-overlay { color: #ffffff !important; }
+html.light .bg-black.watch-stage { background-color: #000000 !important; color: #ffffff !important; }
+html.light .bg-black.watch-stage .text-white { color: #ffffff !important; }
+
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+@keyframes fadein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.fadein { animation: fadein .5s ease both; }
+
+html.light .nav-solid { background-color: rgba(255, 255, 255, 0.92) !important; border-bottom: 1px solid rgba(17, 24, 39, 0.08); }
+html.light .nav-search-panel { background-color: #ffffff !important; border-color: rgba(17, 24, 39, 0.14) !important; }
